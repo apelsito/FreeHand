@@ -17,6 +17,10 @@
 
 # Freehand
 
+> **Windows x64 preview.** This community fork adds a native Windows desktop app based on Freehand v0.1.3.
+> [Download the Windows installer](https://github.com/apelsito/FreeHand/releases) or see the
+> [Windows build instructions](desktop/README.md#windows-preview).
+
 <!-- agentopt-series-line:start -->
 > 🧭 **Freehand is part of the AgentOpt series**, which covers each part of an agent system: [SkillLens](https://microsoft.github.io/SkillLens/) · [SkillOpt](https://microsoft.github.io/SkillOpt/) · [Resource2Skill](https://microsoft.github.io/Resource2Skill/) · [EnvOpt](https://microsoft.github.io/EnvOpt/) · [EvalOpt](https://microsoft.github.io/EvalOpt/) · **Freehand**. See the [AgentOpt series page](https://microsoft.github.io/SkillOpt/agentopt/).
 <!-- agentopt-series-line:end -->
@@ -51,9 +55,9 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 
 ## Install
 
-Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
-see [desktop/README.md](desktop/README.md) for build details.
+The upstream releases support **macOS and Linux**. This fork publishes a **Windows x64** preview with a bundled
+native backend and Git Bash. Install from [this fork's releases](https://github.com/apelsito/FreeHand/releases).
+The upstream CLI and web interface also run under WSL2. See [desktop/README.md](desktop/README.md) for build details.
 
 On macOS or Linux:
 
@@ -98,6 +102,10 @@ Every command, key, slash command and setting is in [docs/usage.md](docs/usage.m
 
 The desktop app is optional. It puts files, changes, Git and a terminal next to the conversation, and shares its
 sessions and settings with the terminal, so a session started in one continues in the other.
+
+For **Windows x64**, use the `.exe` setup from [this fork's releases](https://github.com/apelsito/FreeHand/releases).
+Open Freehand from Start. Use **Settings → Models** to sign in with ChatGPT, add Azure OpenAI, or configure a
+custom Responses endpoint. The installer includes the runtime and shell. Windows updates are installed manually.
 
 Unsigned preview installers (macOS Apple Silicon `.dmg`/`.zip` and Linux `.AppImage`, `.deb` and `.rpm`) are
 available on [GitHub Releases](https://github.com/microsoft/FreeHand/releases). Because signed and notarized macOS

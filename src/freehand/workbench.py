@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from freehand import __version__, limits, session, workbench_state
 from freehand.runtime import auth
+from freehand.runtime.localfiles import replace_file, session_locked as locked
 from freehand.terminals import Terminal
 
 
@@ -239,20 +240,6 @@ def validate_advanced(values: dict) -> None:
             require(type(value) is bool, f"{key} must be true or false.")
         else:
             require(isinstance(value, str) and len(value) <= 1000, f"Invalid {key}.")
-
-
-def locked(path: Path) -> bool:
-    try:
-        import fcntl
-        with (path / ".state" / "session.lock").open("r") as stream:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                fcntl.flock(stream, fcntl.LOCK_UN)
-            except BlockingIOError:
-                return True
-    except (ImportError, OSError):
-        pass
-    return False
 
 
 class Workbench:
@@ -544,7 +531,7 @@ class Workbench:
                 path.mkdir(parents=True, exist_ok=True)
                 temp = path / ".SKILL.md.tmp"
                 temp.write_text(text, encoding="utf-8")
-                os.replace(temp, target)
+                replace_file(temp, target)
             return {"ok": True}
         if action == "repair-config":
             require(data.get("confirm") is True and self.config_problem(), "Only an invalid config can be reset here.")
@@ -586,7 +573,10 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
+            if os.name == "nt":
+                os.startfile(str(cwd))
+            else:
+                run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"
@@ -602,8 +592,10 @@ class Workbench:
             self.idle_folder(cwd)
             source = inside(cwd, data.get("path") or ".")
             raw = data.get("destination")
-            require(isinstance(raw, str) and raw.startswith(("/", "~")), "Choose an absolute destination path.")
-            target = Path(raw).expanduser().resolve()
+            require(isinstance(raw, str) and raw, "Choose an absolute destination path.")
+            target = Path(raw).expanduser()
+            require(target.is_absolute(), "Choose an absolute destination path.")
+            target = target.resolve()
             require(not target.exists(),
               "The destination already exists. Choose a new name; nothing was overwritten.", 409)
             require(target.parent.is_dir(), "The destination's parent folder does not exist.")

@@ -16,14 +16,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 from freehand import modelmetadata
 from freehand.runtime import auth, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
+from freehand.runtime.localfiles import lock_file, replace_file, session_lock_path
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = "gpt-6.1-sol"
@@ -219,21 +215,15 @@ def _settings_lock() -> Iterator[None]:
     """Serialize config.json / models.json read-modify-write across concurrent CLI and Web processes."""
     home = auth.home()
     home.mkdir(parents=True, exist_ok=True)
-    with open(home / "config.lock", "a+") as f:
-        if fcntl:
-            fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_UN)
+    with (home / "config.lock").open("a+b") as stream, lock_file(stream):
+        yield
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def write_settings(data: dict[str, Any]) -> None:
@@ -745,13 +735,13 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
 def trash(d: Path) -> Path:
     """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
     not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
-    import fcntl
     # Taken even when no turn has made the lock file yet (a branch that never ran), and held until the folder has
     # moved: a turn starting meanwhile in another Freehand is refused instead of writing into it.
-    (d / ".state").mkdir(exist_ok=True)
-    with open(d / ".state" / "session.lock", "a+") as f:
+    path = session_lock_path(d)
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a+b") as f, contextlib.ExitStack() as stack:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stack.enter_context(lock_file(f, blocking=False))
         except BlockingIOError:
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                "first") from None

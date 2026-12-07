@@ -57,6 +57,24 @@ def click_tool(page, text):
               f".find(b => b.textContent === {json.dumps(text)}).click()")
 
 
+def test_model_dropdown_options_use_the_app_palette_when_the_system_theme_differs(client, chrome_page):
+    cid = conn.add(client, name="Azure", config={"provider": "openai-responses", "auth": "none",
+                                                "model": "gpt-6.2-sol", "api_base": "http://127.0.0.1:9000/v1"})
+    save_list(client, cid, ["gpt-6.2-sol", "gpt-6.2-astra"])
+    start(chrome_page, client, wb.create(client))
+    open_models(chrome_page)
+    open_connection(chrome_page, cid)
+    options = '[data-section="models"] select[aria-label="Model"] option'
+    chrome_page.wait_for(f"document.querySelectorAll({json.dumps(options)}).length >= 4")
+    for theme, system, ink, surface in [("dark", "light", "rgb(237, 237, 239)", "rgb(24, 24, 28)"),
+                                        ("light", "dark", "rgb(24, 24, 27)", "rgb(255, 255, 255)")]:
+        chrome_page.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": system}]})
+        chrome_page.eval(f"applyTheme({json.dumps(theme)})")
+        assert chrome_page.eval(f"[...document.querySelectorAll({json.dumps(options)})].map(option => {{ "
+                                "const {color, backgroundColor} = getComputedStyle(option); "
+                                "return [color, backgroundColor]; })") == [[ink, surface]] * 4
+
+
 def test_typed_and_discovered_names_are_saved_together(client, chrome_page, monkeypatch):
     monkeypatch.setattr(ui, "_fetch_models", lambda cfg: ["svc-a", "svc-b"])
     cid = conn.add(client, name="Hand", config={"provider": "openai-chat", "auth": "none", "model": "hand-typed",

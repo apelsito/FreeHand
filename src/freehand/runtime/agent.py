@@ -31,7 +31,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,13 +44,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
+    from . import localfiles as _localfiles
     from . import providers as _providers
     from . import compaction as _compaction
     from . import progress as _progress
@@ -60,6 +55,7 @@ try:                                   # imported as freehand.runtime.agent
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import auth as _auth  # noqa: E402
+    import localfiles as _localfiles  # noqa: E402
     import providers as _providers  # noqa: E402
     import compaction as _compaction  # noqa: E402
     import progress as _progress  # noqa: E402
@@ -341,7 +337,7 @@ def write_json(path: Path, data: Any) -> bytes:
     raw = (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_bytes(raw)
-    os.replace(tmp, path)
+    _localfiles.replace_file(tmp, path)
     return raw
 
 
@@ -800,8 +796,8 @@ class Agent:
             proc, resp, abort = self._proc, self._resp, self._abort
         if proc is not None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
+                _shellenv.kill_process_group(proc)
+            except PermissionError:
                 pass
         if abort is not None:
             try:
@@ -1509,37 +1505,30 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        shell = shutil.which("bash") or shutil.which("sh") or "bash"
+        argv = _shellenv.bash_argv(cmd)
         with open(outfile, "wb") as f:
             f.write(f"$ {cmd}\n".encode())
             f.flush()
-            argv = [shell, "-lc", cmd]
-            p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+            p = _shellenv.start_process_group(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                                              stdin=subprocess.DEVNULL, env=env)
             with self._cancel_lock:
                 self._proc = p
                 cancelled = self._cancel.is_set()
             if cancelled:
                 try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
+                    _shellenv.kill_process_group(p)
+                except PermissionError:
                     pass
             killed = False
             try:
                 rc = p.wait(timeout=timeout)
             except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _shellenv.kill_process_group(p)
                 p.wait()
                 raise
             except subprocess.TimeoutExpired:
                 killed = True
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _shellenv.kill_process_group(p)
                 rc = p.wait()
             finally:
                 with self._cancel_lock:
@@ -1562,6 +1551,8 @@ class Agent:
         text = raw.decode("utf-8", errors="replace")
         prefix = f"$ {cmd}\n"
         text = text[len(prefix):] if text.startswith(prefix) else text
+        if os.name == "nt":
+            text = text.replace("\r\n", "\n")
         self.meta["bash_calls"] += 1
         self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
@@ -1571,19 +1562,14 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if fcntl is None:
-            yield
-            return
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        with open(self.state_dir / "session.lock", "a+") as f:
+        path = _localfiles.session_lock_path(self.h)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as f, contextlib.ExitStack() as stack:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                stack.enter_context(_localfiles.lock_file(f, blocking=False))
             except BlockingIOError:
                 raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
-            try:
-                yield
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+            yield
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:

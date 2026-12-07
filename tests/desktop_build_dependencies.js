@@ -53,7 +53,19 @@ async function validateLinuxPackageMetadata() {
     });
   }
 }
-validateLinuxPackageMetadata().then(() => {
+async function validateWindowsPackageMetadata() {
+  const { validateConfiguration } = builderRequire("./util/config/config");
+  const windows = desktopRequire("./scripts/windows-builder.cjs");
+  await validateConfiguration(windows);
+  assert.equal(windows.appId, "io.github.apelsito.freehand");
+  assert.deepEqual(windows.win.target, [{ target: "nsis", arch: ["x64"] }]);
+  assert.equal(windows.nsis.perMachine, false);
+  assert.equal(windows.publish, null);
+  assert.deepEqual(windows.extraResources.slice(0, 2).map(({ from, to }) => [from, to]), [
+    ["runtime/freehand", "freehand"], ["runtime/git", "git"],
+  ]);
+}
+Promise.all([validateLinuxPackageMetadata(), validateWindowsPackageMetadata()]).then(() => {
   console.log("Desktop build dependency contracts passed.");
 }).catch((error) => {
   console.error(error);

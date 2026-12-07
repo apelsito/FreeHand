@@ -500,6 +500,15 @@ def _abort_socket(sock: Any) -> None:
             sock.close()
         except OSError:
             pass
+    if os.name == "nt" and isinstance(sock, socket.socket):
+        # Winsock shutdown alone leaves a timed read in select(). makefile() also defers socket.close().
+        # Detach first so the HTTP reader and later cleanup both see a closed socket.
+        try:
+            handle = sock.detach()
+            if handle != -1:
+                socket.close(handle)
+        except OSError:
+            pass
 
 
 class _SocketTracker:

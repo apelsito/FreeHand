@@ -172,6 +172,7 @@ context before that, and a session without servers starts as it always did.
 
 A server is started (or connected to) for each call, with your permissions, like any other command. Tools are all
 this client asks a server for; a server's own requests (sampling, roots, elicitation) are declined. A repository cannot add servers.
+`--persistent` keeps a stdio server alive through a Unix socket on macOS and Linux. Windows starts stdio servers per call.
 
 ## In a browser, and the desktop app
 

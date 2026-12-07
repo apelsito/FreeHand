@@ -30,10 +30,32 @@ These actions use the shared local server API, so they also work in `freehand we
 Desktop builds target **macOS (Apple Silicon and Intel)** and **Linux x64**. The release workflow builds on native
 macOS runners and Ubuntu 24.04; Linux packaging produces AppImage, deb and x86_64 RPM files.
 RPM packages are intended for Fedora users; the build matrix does not test every Linux distribution.
-Linux ARM64 desktop builds are not covered by the release matrix. **Native Windows: coming soon.**
+Linux ARM64 desktop builds are not covered by the upstream release matrix.
 The CLI and web interface support macOS and Linux, including Linux under WSL2; WSL2 desktop GUI builds are not a
 release target. The published 0.1.1 macOS previews are ad-hoc signed, not Developer ID signed/notarized;
 install them manually. See the update and release requirements below.
+
+## Windows preview
+
+This fork provides an unsigned installer for **Windows 10 version 1809 or later and Windows 11, x64**.
+Get the setup executable and SHA-256 checksum from [the fork's releases](https://github.com/apelsito/FreeHand/releases).
+The installer runs per user. It includes a native Freehand backend, Git for Windows and a ConPTY terminal.
+The model's `bash` tool uses the bundled Git Bash. The interactive desktop terminal uses Windows PowerShell.
+The ChatGPT sign-in opens the default Windows browser. Azure OpenAI and custom Responses endpoints are added in
+**Settings → Models**. Each installation keeps its own credentials under the Windows user profile.
+
+To build on Windows x64, install Python 3.12, uv and Node 22.12 or later. Run these commands from the repository root.
+
+```powershell
+uv sync --locked --python 3.12 --extra dev
+Set-Location desktop
+npm ci
+npm run dist:windows
+```
+
+The build produces a per-user NSIS installer in `desktop/dist`. Windows preview updates are manual through
+**Help → Check for Updates**. Run the application as a regular user. The model's shell commands inherit the user's
+permissions as described in the [security model](../docs/security.md).
 
 ## Install the RPM on Fedora
 

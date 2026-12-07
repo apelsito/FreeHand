@@ -13,6 +13,9 @@
     "app": "npm run bundle:cli && node scripts/dev-app.js",
     "dist": "npm run bundle:cli && electron-builder",
     "bundle:cli": "sh scripts/bundle-cli.sh",
+    "bundle:cli:windows": "powershell -NoLogo -NoProfile -File scripts/bundle-cli-win.ps1",
+    "dist:windows": "npm run bundle:cli:windows && npm run package:windows",
+    "package:windows": "node scripts/package-windows.cjs",
     "test:build-deps": "node ../tests/desktop_build_dependencies.js",
     "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
   },

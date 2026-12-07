@@ -122,7 +122,9 @@ def linked_file(c: Controller, raw: str) -> Path:
     if raw.startswith(("//", "\\")) or any(ord(ch) < 32 for ch in raw):
         raise ApiError(400, "That is not a local file path.")
     workdir = Path(c.agent.cfg.get("workdir") or c.cwd).expanduser().resolve()
-    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve()}
+    if os.name == "posix":
+        roots.add(Path("/tmp").resolve())
     try:
         path = Path(raw).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
@@ -213,12 +215,16 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
     elif sys.platform == "darwin":
         args = ["/usr/bin/open", *({"reveal": ["-R"], "preview": ["-a", "Preview"]}.get(action, [])), target]
     elif sys.platform == "win32":
-        args = ["explorer.exe", "/select,", str(path)]
+        args = ["explorer.exe", f"/select,{path}"]
     else:
         args = ["xdg-open", str(path.parent) if action == "reveal" else target]
     try:
         if sys.platform == "win32" and action in ("open", "browser"):
             os.startfile(target)
+            return
+        if sys.platform == "win32" and action == "reveal":
+            # Explorer hands the request to its existing process and can report a nonzero exit after accepting it.
+            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         # Paths are absolute, separate argv entries: spaces, quotes and shell syntax are just filename characters.
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -661,7 +667,7 @@ class Hub:
             names = []
             for root, dirs, found in os.walk(cwd):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
-                names += [os.path.relpath(os.path.join(root, f), cwd) for f in found]
+                names += [(Path(root) / name).relative_to(cwd).as_posix() for name in found]
                 if len(names) > FILES_MAX:
                     break
         q = q.lower()

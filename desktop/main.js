@@ -19,6 +19,8 @@ const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // load the page, re
 const recovery = require("./recovery");
 const { createNotices } = require("./notice");
 const INSTALL = "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh";
+const WINDOWS = process.platform === "win32";
+const WINDOWS_RELEASES = "https://github.com/apelsito/FreeHand/releases";
 let win = null;
 let unseenTurns = 0;
 let serviceBin = null, restarting = null, serviceStale = false;
@@ -29,19 +31,20 @@ let allowedOrigin = null;                             // updated whenever keepSe
 // looked at too. FREEHAND_BIN names the command outright.
 function findFreehand() {
   if (process.env.FREEHAND_BIN) return process.env.FREEHAND_BIN;
+  const executable = WINDOWS ? "freehand.exe" : "freehand";
   if (!app.isPackaged) {
-    const local = path.join(__dirname, "..", ".venv", process.platform === "win32" ? "Scripts" : "bin",
-      process.platform === "win32" ? "freehand.exe" : "freehand");
+    const local = path.join(__dirname, "..", ".venv", WINDOWS ? "Scripts" : "bin", executable);
     try { fs.accessSync(local, fs.constants.X_OK); return local; } catch { /* use the installed CLI */ }
   }
-  const bundled = path.join(process.resourcesPath || __dirname, "freehand", "freehand");
+  const bundled = path.join(process.resourcesPath || __dirname, "freehand", executable);
   try { fs.accessSync(bundled, fs.constants.X_OK); return bundled; } catch { /* development checkout */ }
   const chosen = readState().cli;
   if (chosen) { try { fs.accessSync(chosen, fs.constants.X_OK); return chosen; } catch { /* moved */ } }
   const dirs = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".local", "bin"),
-                "/opt/homebrew/bin", "/usr/local/bin"];
+                ...(WINDOWS ? [] : ["/opt/homebrew/bin", "/usr/local/bin"])];
   for (const dir of dirs) {
-    const candidate = path.join(dir, "freehand");
+    if (!dir) continue;
+    const candidate = path.join(dir, executable);
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
       return candidate;
@@ -50,6 +53,17 @@ function findFreehand() {
     }
   }
   return null;
+}
+
+function serviceEnvironment() {
+  if (!WINDOWS) return process.env;
+  const env = { ...process.env, PYTHONUTF8: "1" };
+  if (!app.isPackaged) return env;
+  const git = path.join(process.resourcesPath, "git");
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") || "Path";
+  env[pathKey] = [path.join(git, "cmd"), path.join(git, "usr", "bin"), env[pathKey]]
+    .filter(Boolean).join(path.delimiter);
+  return env;
 }
 
 const statePath = () => path.join(app.getPath("userData"), "state.json");
@@ -91,13 +105,15 @@ const rememberFolder = (folder) => { if (folder === null || isFolder(folder)) re
 function startServer(bin) {
   return new Promise((resolve, reject) => {
     let out = "", err = "";
-    const run = spawn(bin, ["web", "--background"], { cwd: lastFolder(), stdio: ["ignore", "pipe", "pipe"] });
+    const run = spawn(bin, ["web", "--background"], {
+      cwd: lastFolder(), env: serviceEnvironment(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    });
     const timer = setTimeout(() => { run.kill();
       reject(new Error("Local service startup timed out (45 seconds).")); }, 45000);
     run.on("error", (error) => { clearTimeout(timer); reject(error); });
     run.stdout.on("data", (chunk) => { out += chunk; });
     run.stderr.on("data", (chunk) => { err = (err + chunk).slice(-4000); });
-    run.on("exit", (code) => {
+    run.on("close", (code) => {
       clearTimeout(timer);
       try {
         const server = JSON.parse(out.split("\n")[0]);
@@ -260,7 +276,7 @@ function createWindow(url) {
       if (process.env.FREEHAND_DESKTOP_SHOT) {        // a picture of the window, for looking at a build
         fs.writeFileSync(process.env.FREEHAND_DESKTOP_SHOT, (await win.webContents.capturePage()).toPNG());
       }
-      console.log(JSON.stringify(report));
+      writeSmokeReport(report);
       app.exit(report.page && report.ready && report.bridge === "function" ? 0 : 1);
     });
   }
@@ -322,7 +338,19 @@ ipcMain.on("attention", (event) => {                 // a turn ended while the p
 
 // A check of a build is an app of its own: with the app's folder it would find the open app's lock and quit at once,
 // reporting nothing, as if it had passed (and bring the open app's window forward).
-if (SMOKE) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "freehand-smoke-")));
+function writeSmokeReport(report) {
+  const json = JSON.stringify(report);
+  if (process.env.FREEHAND_DESKTOP_SMOKE_REPORT) {
+    fs.writeFileSync(process.env.FREEHAND_DESKTOP_SMOKE_REPORT, json + "\n");
+  }
+  console.log(json);
+}
+if (SMOKE) {
+  const smokeData = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-smoke-"));
+  app.setPath("userData", smokeData);
+  if (!process.env.FREEHAND_HOME) process.env.FREEHAND_HOME = path.join(smokeData, "service");
+}
+if (WINDOWS) app.setAppUserModelId("io.github.apelsito.freehand");
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -399,10 +427,15 @@ async function launchWithRecovery() {
         await replayRecovery();
         createWindow(address + (readState().session || ""));
         keepServer(serviceBin);
-        if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(), 15000);
+        if (!DEVELOPMENT && !SMOKE && !WINDOWS) setTimeout(() => checkUpdates(), 15000);
         return;
       } catch (failure) { error = failure.message; }
     } else error = "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
+    if (SMOKE) {
+      writeSmokeReport({ ready: false, error });
+      app.exit(1);
+      return;
+    }
     const answer = await dialog.showMessageBox({ type: "error", title: "Freehand recovery",
       message: "The local service could not start",
       detail: error + "\n\nConversations and credentials were not removed.",
@@ -413,8 +446,11 @@ async function launchWithRecovery() {
       if (!chosen.canceled && chosen.filePaths[0]) remember({ cli: chosen.filePaths[0] });
     }
     if (answer.response === 2) await shell.openPath(process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand"));
-    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Development installation",
-      detail: "Released builds include the CLI. For a source checkout, install it with:\n\n" + INSTALL });
+    if (answer.response === 3) {
+      if (WINDOWS) await shell.openExternal(WINDOWS_RELEASES);
+      else await dialog.showMessageBox({ type: "info", message: "Development installation",
+        detail: "Released builds include the CLI. For a source checkout, install it with:\n\n" + INSTALL });
+    }
   }
 }
 ipcMain.handle("file-thumbnail", async (event, file) => {
@@ -451,6 +487,10 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
 let installedUpdates = null;
 async function checkUpdates() {
   if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
+  if (WINDOWS) {
+    await shell.openExternal(WINDOWS_RELEASES);
+    return { message: "Windows preview releases opened in your browser." };
+  }
   if (!installedUpdates) {
     const metadata = require("./package.json");
     let packageType = process.env.APPIMAGE ? "AppImage" : "";

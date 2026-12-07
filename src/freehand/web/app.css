@@ -60,6 +60,8 @@ stroke='%239b9ba4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='ro
 }
 select { -webkit-appearance: none; appearance: none; cursor: pointer; background-repeat: no-repeat;
          background-position: right 9px center; background-size: 12px 12px; background-image: var(--chevron); }
+/* A native popup can composite a transparent option onto the OS palette instead of the page. */
+select :is(option, optgroup) { color: var(--ink); background-color: var(--raised); }
 select:focus-visible { outline: none; border-color: var(--muted); box-shadow: var(--ring); }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }

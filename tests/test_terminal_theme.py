@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import os
 import re
-import termios
 import threading
 from types import SimpleNamespace
 
@@ -22,8 +21,16 @@ from rich.text import Text
 from fakes import FakeResponses, say
 from freehand import session, style, tui, ui
 from freehand.terminal_theme import ColorParser, TerminalTheme
-from pty_driver import Pty, environment
 from repl_driver import Driver, wait_until
+
+if os.name == "posix":
+    import termios
+
+    from pty_driver import Pty, environment
+else:
+    Pty = object
+
+posix_terminal = pytest.mark.skipif(os.name != "posix", reason="requires the POSIX terminal input/parser")
 
 
 @pytest.mark.parametrize("reply,expected", [
@@ -137,6 +144,7 @@ def configure(tmp_path, theme="auto", api_base="http://127.0.0.1:1"):
     return session.create(tmp_path, interactive=True)
 
 
+@posix_terminal
 def test_notifications_preserve_a_draft_and_work_while_a_picker_is_open(tmp_path, monkeypatch):
     monkeypatch.setattr(style, "_asked", ["dark"])
     drv = Driver(configure(tmp_path), tmp_path)
@@ -173,6 +181,7 @@ def test_notifications_preserve_a_draft_and_work_while_a_picker_is_open(tmp_path
         drv.quit()
 
 
+@posix_terminal
 def test_auto_requests_fresh_background_without_blocking_or_eating_typeahead(tmp_path, monkeypatch):
     monkeypatch.setattr(style, "_asked", [])
     monkeypatch.setattr(style, "ask_background", lambda: pytest.fail("must use the interactive input stream"))
@@ -201,7 +210,7 @@ def test_repainting_history_preserves_scroll_selection_search_and_partial_stream
     monkeypatch.setattr(style, "_asked", ["dark"])
     with create_pipe_input() as inp:
         log = tui.ScreenLog()
-        console = Console(file=log, force_terminal=True, color_system="truecolor", width=100)
+        console = Console(file=log, force_terminal=True, color_system="truecolor", width=100, no_color=False)
         logc = tui.LogConsole(console, log)
         app = ui.Interactive(configure(tmp_path), tmp_path, console=console, pt_input=inp, pt_output=DummyOutput())
         app.log, app.logc = log, logc
@@ -278,6 +287,7 @@ class ColorTerminal(Pty):
 
 
 @pytest.mark.parametrize("notifications", [False, True])
+@posix_terminal
 def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp_path, isolated_home, notifications):
     configure(tmp_path)
     term = ColorTerminal([], tmp_path, environment(tmp_path, isolated_home, COLORTERM="truecolor",
@@ -314,6 +324,7 @@ def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp
         term.close()
 
 
+@posix_terminal
 def test_exit_on_exception_disables_notifications_and_restores_parser(tmp_path, monkeypatch):
     monkeypatch.setattr(style, "_asked", ["dark"])
     with create_pipe_input() as inp:
@@ -349,6 +360,7 @@ def test_no_response_keeps_the_current_palette_and_input_usable(tmp_path, monkey
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
+@posix_terminal
 def test_explicit_theme_at_startup_never_subscribes(tmp_path, isolated_home, theme):
     configure(tmp_path, theme)
     term = ColorTerminal([], tmp_path, environment(tmp_path, isolated_home), notifications=True)
@@ -381,6 +393,7 @@ def test_plain_text_output_and_non_vt_input_do_not_send_terminal_queries():
     assert dummy.writes == []
 
 
+@posix_terminal
 def test_appearance_changes_while_the_model_works_do_not_interrupt_or_send_a_message(tmp_path, monkeypatch):
     monkeypatch.setattr(style, "_asked", ["dark"])
     entered, release = threading.Event(), threading.Event()

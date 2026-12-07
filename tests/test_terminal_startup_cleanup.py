@@ -1,11 +1,11 @@
 """An unsuccessful PTY setup must not consume a pair of file descriptors."""
 from __future__ import annotations
 
-import fcntl
-
 import pytest
 
 from freehand import terminals
+
+fcntl = pytest.importorskip("fcntl", reason="tests the POSIX PTY startup path")
 
 
 @pytest.mark.parametrize("step", ["blocking", "size"])

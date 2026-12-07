@@ -6,6 +6,7 @@ and expires so that it is looked at again. Standard library only.
 """
 import datetime
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -60,7 +61,8 @@ def problems(report, lock, today, level='moderate'):
 
 
 def main(cwd='.'):
-    run = subprocess.run(['npm', 'audit', '--json'], cwd=cwd, capture_output=True, text=True)
+    npm = 'npm.cmd' if os.name == 'nt' else 'npm'
+    run = subprocess.run([npm, 'audit', '--json'], cwd=cwd, capture_output=True, text=True)
     try:
         report = json.loads(run.stdout)
     except ValueError:

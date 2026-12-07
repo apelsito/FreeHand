@@ -318,9 +318,9 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
 
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
 def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
-    import fcntl
+    from freehand.runtime.localfiles import lock_file, session_lock_path
     folder = session.create(None, interactive=True)
-    lock = folder / ".state" / "session.lock"
+    lock = session_lock_path(folder)
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.unlink(missing_ok=True)
     if has_lock_file:
@@ -329,11 +329,10 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     real_move = shutil.move
 
     def move(src, dst):
-        with open(lock, "a+") as f:                               # what a turn starting in another Freehand does
+        with lock.open("a+b") as f:                               # what a turn starting in another Freehand does
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                held.append(False)
-                fcntl.flock(f, fcntl.LOCK_UN)
+                with lock_file(f, blocking=False):
+                    held.append(False)
             except BlockingIOError:
                 held.append(True)
         return real_move(src, dst)
@@ -414,8 +413,6 @@ def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path
                            save_dir=tmp_path)
     assert (tmp_path / "image-1.bin").is_file() and "image-1.bin" in text
 
-    if not hasattr(socket, "AF_UNIX"):
-        pytest.skip("Unix sockets required")
     script = tmp_path / "stateful_mcp.py"
     script.write_text(
         "import json, sys\n"
@@ -438,6 +435,10 @@ def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path
     capsys.readouterr()
     spec = session.load_settings()["mcp_servers"]["counter"]
     assert spec.get("persistent") is True
+    if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
+        for _ in range(2):
+            assert cli.main(["mcp", "call", "counter", "inc"]) == 0 and capsys.readouterr().out.strip() == "n=1"
+        return
     sock = mcp._socket_path("counter", spec)
     try:
         assert cli.main(["mcp", "call", "counter", "inc"]) == 0 and capsys.readouterr().out.strip() == "n=1"

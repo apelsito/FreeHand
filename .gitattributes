@@ -1,0 +1,3 @@
+*.sh text eol=lf
+src/freehand/prompt.md text eol=lf
+src/freehand/web/favicon.svg text eol=lf

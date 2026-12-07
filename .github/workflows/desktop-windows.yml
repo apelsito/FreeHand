@@ -1,0 +1,76 @@
+name: Windows Desktop preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-native]
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "src/**"
+      - "tests/desktop_build_dependencies.js"
+      - "tests/test_packaged_windows.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/desktop-windows.yml"
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: uv sync --locked --python 3.12 --extra dev
+      - name: Test Windows runtime
+        run: >-
+          uv run --locked --extra dev pytest -q
+          tests/test_shellenv.py tests/test_windows_terminal.py tests/test_localfiles.py tests/test_daemon.py
+      - run: npm ci
+        working-directory: desktop
+      - run: uv run --locked python ../.github/scripts/npm_audit.py
+        working-directory: desktop
+      - run: npm run test:build-deps
+        working-directory: desktop
+      - run: npm run test:updates
+        working-directory: desktop
+      - run: npm run dist:windows
+        working-directory: desktop
+      - name: Install preview and smoke-test the installed app
+        run: |
+          $setup = Get-Item ./desktop/dist/Freehand-*-windows-x64-setup.exe
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
+          if ($installer.ExitCode) { throw "Windows installer failed ($($installer.ExitCode))." }
+          ./desktop/scripts/smoke-windows.ps1 (Join-Path $env:LOCALAPPDATA 'Programs/freehand-desktop')
+      - name: Verify the bundled shell through the frozen CLI
+        run: |
+          $env:FREEHAND_WINDOWS_BUNDLE = Join-Path $env:LOCALAPPDATA 'Programs/freehand-desktop'
+          uv run --locked --extra dev pytest -q tests/test_packaged_windows.py
+      - name: Generate SHA-256 checksum
+        working-directory: desktop/dist
+        run: |
+          $file = Get-Item 'Freehand-*-windows-x64-setup.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content SHA256SUMS-windows.txt -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Freehand-Windows-x64
+          if-no-files-found: error
+          path: |
+            desktop/dist/*-windows-x64-setup.exe
+            desktop/dist/SHA256SUMS-windows.txt

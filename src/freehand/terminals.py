@@ -17,14 +17,19 @@ from typing import Any
 
 class Terminal:
     def __init__(self, cwd: Path, owner: str) -> None:
-        if os.name != "posix":
-            raise ValueError("Integrated terminals currently require macOS or Linux.")
-        import fcntl
-        import termios
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""
         self.lock = threading.Lock()
         self.output, self.offset = "", 0
         self.started = time.time()
+        if os.name == "nt":
+            from freehand.windows_terminal import WindowsPty
+            self.process = WindowsPty(cwd)
+            threading.Thread(target=self._read_windows, daemon=True, name="freehand-terminal").start()
+            return
+        if os.name != "posix":
+            raise ValueError("Integrated terminals require macOS, Linux or Windows.")
+        import fcntl
+        import termios
         self.fd, slave = os.openpty()
         try:
             os.set_blocking(self.fd, False)
@@ -42,6 +47,17 @@ class Terminal:
             os.close(slave)
         threading.Thread(target=self._read, daemon=True, name="freehand-terminal").start()
 
+    def _append(self, text: str) -> None:
+        with self.lock:
+            self.output += text
+            cut = max(0, len(self.output) - 1_000_000)
+            self.output = self.output[cut:]
+            self.offset += cut
+
+    def _read_windows(self) -> None:
+        for text in self.process.chunks():
+            self._append(text)
+
     def _read(self) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         try:
@@ -53,11 +69,7 @@ class Terminal:
                     continue
                 if not data:
                     break
-                with self.lock:
-                    self.output += decoder.decode(data)
-                    cut = max(0, len(self.output) - 1_000_000)
-                    self.output = self.output[cut:]
-                    self.offset += cut
+                self._append(decoder.decode(data))
         except OSError:
             pass
         finally:
@@ -76,6 +88,9 @@ class Terminal:
         data = text.encode()
         if len(data) > 65536:
             raise ValueError("Terminal input is limited to 64 KB.")
+        if os.name == "nt":
+            self.process.write(text, len(data))
+            return
         deadline = time.monotonic() + 2
         while data:
             if time.monotonic() >= deadline:
@@ -88,14 +103,20 @@ class Terminal:
                 raise ValueError("This terminal has closed.") from None
 
     def resize(self, rows: int, cols: int) -> None:
+        rows, cols = max(2, min(rows, 200)), max(10, min(cols, 500))
+        if os.name == "nt":
+            self.process.resize(rows, cols)
+            return
         import fcntl
         import termios
         if self.process.poll() is None:
-            fcntl.ioctl(self.fd, termios.TIOCSWINSZ,
-                        struct.pack("HHHH", max(2, min(rows, 200)), max(10, min(cols, 500)), 0, 0))
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
             os.killpg(self.process.pid, signal.SIGWINCH)
 
     def close(self) -> None:
+        if os.name == "nt":
+            self.process.close()
+            return
         if self.process.poll() is not None:
             return
         try:

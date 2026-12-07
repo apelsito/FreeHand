@@ -1,12 +1,17 @@
 """The interactive session as a person runs it: its own process on a full screen in a pseudo-terminal."""
 from __future__ import annotations
 
+import os
 import re
 
 import pytest
 
 from fakes import FakeResponses, say
 from freehand import session
+
+if os.name != "posix":
+    pytest.skip("the full-screen harness uses a POSIX PTY", allow_module_level=True)
+
 from pty_driver import Pty, environment
 
 
