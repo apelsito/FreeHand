@@ -20,6 +20,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from freehand.runtime.shellenv import BACKGROUND_SUBPROCESS
+
 from freehand import session
 
 EVENTS = ("on_session_start", "pre_bash", "post_bash", "post_turn")
@@ -82,6 +84,7 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
                 done = subprocess.run(
                     spec["command"], shell=True, stdin=stdin, stdout=stdout, stderr=stderr,
                     timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
+                    **BACKGROUND_SUBPROCESS,
                 )
                 reason = _hook_reason(stderr, stdout) if blocking and done.returncode != 0 else ""
         except subprocess.TimeoutExpired:

@@ -91,7 +91,8 @@ class FileIndex:
         try:
             # NUL delimiters preserve names that Git otherwise quotes, including tabs, quotes and backslashes.
             out = subprocess.run([*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
-                                 cwd=self.root, capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+                                 cwd=self.root, capture_output=True, encoding="utf-8", errors="replace", timeout=5,
+                                 **shellenv.BACKGROUND_SUBPROCESS)
             if out.returncode == 0:
                 return [f for f in out.stdout.split("\0") if f and not GENERATED.search(f)][:MAX_FILES]
         except (OSError, subprocess.SubprocessError):

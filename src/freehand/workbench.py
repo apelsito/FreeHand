@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from freehand import __version__, limits, session, workbench_state
 from freehand.runtime import auth
 from freehand.runtime.localfiles import replace_file, session_locked as locked
+from freehand.runtime.shellenv import BACKGROUND_SUBPROCESS
 from freehand.terminals import Terminal
 
 
@@ -80,7 +81,7 @@ def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout,
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-                                     "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
+                                     "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"}, **BACKGROUND_SUBPROCESS)
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:

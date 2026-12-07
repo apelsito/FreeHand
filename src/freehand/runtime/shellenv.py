@@ -19,6 +19,8 @@ CORE_ENV = {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "T
 WINDOWS_CORE_ENV = {"COMSPEC", "HOMEDRIVE", "HOMEPATH", "PATHEXT", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE",
                     "USERNAME", "WINDIR"}
 DEFAULT_ENV_EXCLUDES = ("*KEY*", "*SECRET*", "*TOKEN*")
+# A redirected console executable still opens its own window when its Windows parent has no console.
+BACKGROUND_SUBPROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 def filter_env(env: dict[str, str], env_policy: dict[str, Any] | None = None) -> dict[str, str]:

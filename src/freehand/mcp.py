@@ -38,6 +38,7 @@ from typing import Any
 
 from freehand import __version__
 from freehand.runtime import auth
+from freehand.runtime.shellenv import BACKGROUND_SUBPROCESS
 
 PROTOCOL = "2025-06-18"
 TIMEOUT_S = 120.0
@@ -75,7 +76,7 @@ class Stdio:
         argv = [str(spec["command"]), *map(str, spec.get("args") or [])]
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         env=env, cwd=spec.get("cwd") or None)
+                                         env=env, cwd=spec.get("cwd") or None, **BACKGROUND_SUBPROCESS)
         except OSError as exc:
             raise McpError(f"could not start `{' '.join(argv)}` ({exc.strerror or exc})") from None
         self.inbox: queue.Queue[Any] = queue.Queue()
